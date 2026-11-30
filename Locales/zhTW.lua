@@ -623,6 +623,7 @@ L["Shows a notice the first time you log in after an update."] = "更新後首�
 L["Minimap walking route size"] = "小地圖步行路線大小" -- mt
 L["Sizes the walking dots on the minimap."] = "調整小地圖上步行路線圓點的大小。" -- mt
 L["Descend underground"] = "下到地下" -- mt
+L["Descend into %s"] = "下到%s" -- mt
 L["%s-click to plan a journey to this flight master"] = "%s-點擊以規劃前往此飛行管理員的旅程" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
 	"無論此處選擇哪個按鍵，Alt-點擊 Questie 任務起點圖示都會規劃前往任務發布者的旅程。" -- mt
@@ -650,4 +651,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "跟隨 Mountbound 攻略" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "規劃前往 Mountbound 目前攻略步驟的行程。" -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "環形路線現在是一條均勻的線。" -- mt
+L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt

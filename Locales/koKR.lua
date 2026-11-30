@@ -646,6 +646,7 @@ L["Minimap walking route size"] = "미니맵 도보 경로 크기" -- mt
 L["Sizes the walking dots on the minimap."] =
 	"미니맵에 표시되는 도보 경로 점의 크기를 조절합니다." -- mt
 L["Descend underground"] = "지하로 내려가세요" -- mt
+L["Descend into %s"] = "%s(으)로 내려가세요" -- mt
 L["%s-click to plan a journey to this flight master"] =
 	"%s-클릭하여 이 비행 조련사까지 여정을 계획합니다" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
@@ -675,4 +676,4 @@ L["Follow Mountbound guides"] = "Mountbound 가이드 따르기" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Mountbound의 현재 가이드 단계까지의 여정을 계획합니다." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "순환 투어가 하나의 고른 선으로 표시됩니다." -- mt
+L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt
