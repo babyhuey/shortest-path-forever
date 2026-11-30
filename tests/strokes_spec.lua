@@ -190,6 +190,16 @@ do
 	check(close(strokes.x1[1], 100) and close(strokes.y1[1], -500), "the start stays exact")
 	local last = strokes.n
 	check(close(strokes.x2[last], 300) and close(strokes.y2[last], -800), "the end stays exact")
+	-- Paths that meet at a stop are one line: the same strokes as a single path through both.
+	local wind = { point(0.1, 0.5), point(0.3, 0.6), point(0.5, 0.5), point(0.7, 0.4), point(0.9, 0.5) }
+	local meet = mapView({ tour = true, loop = true })
+	Strokes.Map(strokes, { { mode = "walk", points = wind } }, meet)
+	local whole = strokes.n
+	Strokes.Map(strokes, {
+		{ mode = "walk", points = { wind[1], wind[2], wind[3] } },
+		{ mode = "walk", points = { wind[3], wind[4], wind[5] } },
+	}, meet)
+	check(strokes.n == whole, "paths that meet are not cut at the stop")
 	-- A jump in the walk is not rounded across, and keeps its two end marks.
 	local apart = { point(0.1, 0.5), point(0.2, 0.5), point(0.2, 0.6), point(0.3, 0.6) }
 	apart[2].jump = true
@@ -199,26 +209,18 @@ do
 		crossed = crossed or (length(strokes, i) > 9 and strokes.x1[i] < 199 and strokes.x2[i] > 201)
 	end
 	check(not crossed, "a break in the walk is not drawn across")
-	-- A loop is drawn in tiers, the nearer on top, with arrows over the line.
-	local far = { mode = "walk", tier = "far", points = { point(0.1, 0.2), point(0.8, 0.2) } }
-	local walked = { mode = "walk", tier = "walked", points = { point(0.1, 0.3), point(0.8, 0.3) } }
-	local now = { mode = "walk", points = { point(0.1, 0.4), point(0.8, 0.4) } }
-	Strokes.Map(strokes, { now, far, walked }, mapView({ tour = true, loop = true }))
-	local seen = {}
+	-- A loop is drawn alike all the way round, with no arrows.
+	local legOne = { mode = "walk", points = { point(0.1, 0.2), point(0.8, 0.2) } }
+	local second = { mode = "walk", points = { point(0.1, 0.4), point(0.8, 0.4) } }
+	Strokes.Map(strokes, { legOne, second }, mapView({ tour = true, loop = true }))
+	local seen, seenColors = {}, {}
 	for i = 1, strokes.n do
-		local row = -math.floor(strokes.y1[i] + 0.5)
-		if length(strokes, i) > 3 then
-			seen[row] = seen[row] or { alpha = strokes.alpha[i], width = strokes.width[i], first = i }
-		end
+		seen[-math.floor(strokes.y1[i] + 0.5)] = { alpha = strokes.alpha[i], width = strokes.width[i] }
+		seenColors[strokes.color[i]] = true
 	end
-	check(seen[200].alpha == 0.55 and seen[300].alpha == 0.3 and seen[400].alpha == 1, "a tier each")
-	check(seen[400].width == 3 and seen[200].width == 2, "the near leg is thicker")
-	check(seen[300].first < seen[200].first and seen[200].first < seen[400].first, "farther tiers lie underneath")
-	local arrows = 0
-	for i = 1, strokes.n do
-		arrows = arrows + (strokes.color[i] ~= "walk" and length(strokes, i) < 5 and 1 or 0)
-	end
-	check(arrows > 0, "arrows along the line")
+	check(seen[200].alpha == 1 and seen[400].alpha == 1, "every leg at full strength")
+	check(seen[200].width == 3 and seen[400].width == 3, "every leg as thick")
+	check(next(seenColors) and not next(seenColors, next(seenColors)), "one colour, so no arrows over the line")
 	-- Under cover the line is shaded, with a mark where it goes under and where it comes out.
 	local down = { point(0.1, 0.5), point(0.4, 0.5), point(0.5, 0.5), point(0.8, 0.5) }
 	down[2].depth, down[3].depth = 30, 30
