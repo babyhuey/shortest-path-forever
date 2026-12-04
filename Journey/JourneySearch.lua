@@ -92,6 +92,14 @@ local function Here(heightOnly)
 		z = ns.Floor.Height(map, x, y)
 	end
 	local band = z == nil and not heightOnly and ns.Band and ns.Band.At(map, x, y) or nil
+	-- A lift changes your floor without moving you, so Floor does not follow it at a landing: the floor you walked in
+	-- on stands until a ride or range checks to the NPCs around you rule it out (#1472).
+	if z == nil and ns.Floor then
+		local _, walked = ns.Floor.Landing(map)
+		if walked and not (band and not ns.Band.Holds(band, walked)) then
+			z, band = walked, nil
+		end
+	end
 	return { map = map, x = x, y = y, z = z, band = band }
 end
 Search.Here = Here
@@ -217,6 +225,22 @@ local function EstimateKept(now)
 			return nil
 		end
 		local duration, wait = leg.arrive - leg.depart, leg.wait or 0
+		local ready = leg.ready
+		local teleport = leg.teleport
+		if teleport and teleport.item and not teleport.bind then
+			-- Reprice the item from the current equipment and cooldown. A changed action needs a new step.
+			local places, departures = ns.UsableTeleports(now)
+			ready = nil
+			for id, place in ipairs(places) do
+				if place.item == teleport.item and place.equip == teleport.equip then
+					ready = departures[id]
+					break
+				end
+			end
+			if not ready then
+				return nil
+			end
+		end
 		local yards = leg.yards or duration / 1000 * lastRunSpeed
 		if leg.walkError then
 			return nil
@@ -244,8 +268,8 @@ local function EstimateKept(now)
 			end
 		elseif index == progress.index and leg.aboard then
 			duration, wait = math.max(0, leg.arrive - now), 0
-		elseif leg.ready then
-			wait = math.max(0, leg.ready - estimate.arrive)
+		elseif ready then
+			wait = math.max(0, ready - estimate.arrive)
 		end
 		local depart = estimate.arrive + wait
 		estimate.arrive = depart + duration
@@ -256,6 +280,7 @@ local function EstimateKept(now)
 			yards = yards,
 			estimated = leg.estimated,
 			aboard = leg.aboard,
+			ready = ready,
 		}
 	end
 	return estimate
@@ -388,7 +413,11 @@ FinishSearch = function()
 	local uncast = current
 		and current.mode == "teleport"
 		and first
-		and (first.mode ~= "teleport" or first.teleport.spell ~= current.teleport.spell)
+		and (
+			first.mode ~= "teleport"
+			or first.teleport.spell ~= current.teleport.spell
+			or first.teleport.item ~= current.teleport.item
+		)
 	local better = estimate
 		and planned
 		and gain
@@ -1140,15 +1169,19 @@ function Search.Clear(same, policy)
 	return repeated
 end
 
--- The journey is over: nothing of its search is kept.
-function Search.Reset()
-	Search.Clear(false)
+local function DiscardBatches()
 	for _, batch in pairs({ start = startBatch, goal = goalBatch }) do
 		if batch.job then
 			ns.Path.Cancel(batch.job)
 		end
 	end
 	startBatch, goalBatch = nil, nil
+end
+
+-- The journey is over: nothing of its search is kept.
+function Search.Reset()
+	Search.Clear(false)
+	DiscardBatches()
 	search = nil
 	-- A goal moved for this journey is not moved for the next: the player may stand on it by then.
 	grounded = nil
@@ -1194,7 +1227,9 @@ local function Avoid()
 		hazards = profile
 		Walks.SetHazards(profile)
 		startCosts, goalCosts = {}, {}
+		return true
 	end
+	return false
 end
 
 -- Searches for the fastest way to point from where you stand. route is what Journey follows meanwhile (a repeated
@@ -1207,7 +1242,14 @@ end
 ---@param listener fun(route: SPFPlan?, news: SPFSearchNews)
 ---@param replace? boolean the route being replaced leads somewhere else, so the next plan takes over
 ---@param policy? SPFRoutePolicy
-local function Start(point, route, state, listener, replace, policy)
+---@param retry? boolean the last search ended without a route
+local function Start(point, route, state, listener, replace, policy, retry)
+	if retry then
+		-- A retry must search the endpoints again even if the player still stands on the same node.
+		Search.Clear(false, policy)
+		DiscardBatches()
+		grounded = nil
+	end
 	goal, publish, costError = point, listener, nil
 	policy = policy or "normal"
 	if policy ~= routePolicy then
@@ -1242,8 +1284,11 @@ local function Poll(changed, replace)
 	local landZone = landing and ns.Hazards.ZoneAt(landing.map, landing.x, landing.y)
 	if changed or zone ~= hereZone or landZone ~= landingZone then
 		-- A setting, your level or a zone you stand in or land in changed what to avoid, from where you stand now.
-		Avoid()
-		RefreshCosts(true, true, replace)
+		local costsChanged = Avoid()
+		if changed or costsChanged then
+			RefreshCosts(true, true, replace)
+			return true
+		end
 	end
 	-- No batch has started, or a callback waited for a readable position.
 	local stale = not startAt or costsWaiting
@@ -1254,6 +1299,7 @@ local function Poll(changed, replace)
 	-- Search callbacks may finish while position is unavailable; resume from readable endpoints.
 	if stale and not (followed and UnitOnTaxi("player")) then
 		RefreshCosts(true, true)
+		return true
 	end
 end
 
@@ -1347,8 +1393,8 @@ local function Checked(fn, ...)
 	end
 end
 
-function Search.Start(point, route, state, listener, replace, policy)
-	Checked(Start, point, route, state, listener, replace, policy)
+function Search.Start(point, route, state, listener, replace, policy, retry)
+	Checked(Start, point, route, state, listener, replace, policy, retry)
 end
 
 -- A thrown search cleared its goal. Stay stopped until the policy or the player's zone changes.
@@ -1363,11 +1409,12 @@ function Search.Poll(changed, replace)
 		return
 	end
 	-- The unchanged poll allocates nothing. Enter the journal only after a throw.
-	local ok, message = pcall(Poll, changed, replace)
-	if not ok then
-		ns.core.RecordError("journey search poll", message)
-		Search.JobFailed()
+	local ok, refreshed = pcall(Poll, changed, replace)
+	if ok then
+		return refreshed
 	end
+	ns.core.RecordError("journey search poll", refreshed)
+	Search.JobFailed()
 end
 
 function Search.Replan(riding, flying, changedRide, changedSpeed)

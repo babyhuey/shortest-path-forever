@@ -170,7 +170,7 @@ read_globals[#read_globals + 1] = "C_MountJournal"
 read_globals[#read_globals + 1] = "HandleModifiedItemClick"
 -- UI/Nearby.lua: a profession trainer group's localised skill line name.
 read_globals[#read_globals + 1] = "C_TradeSkillUI"
--- Route.lua: the cursor over the minimap.
+-- UI/MinimapView.lua: the cursor over the minimap.
 read_globals[#read_globals + 1] = "GetCursorPosition"
 -- Core/KalielsTracker.lua: the MSA-DropDownMenu-1.0 library Kaliel's Tracker ships, which builds its quest menus.
 read_globals[#read_globals + 1] = "MSA_DROPDOWNMENU_MENU_LEVEL"
@@ -222,6 +222,8 @@ read_globals[#read_globals + 1] = "C_EncodingUtil"
 
 read_globals[#read_globals + 1] = "RXP"
 
+read_globals[#read_globals + 1] = "OpenXP"
+
 read_globals[#read_globals + 1] = "AdventureGuideForever"
 read_globals[#read_globals + 1] = "Mountbound"
 -- Core/TomTom.lua: Polestar's TomTom stand-in and its settings.
@@ -265,5 +267,7 @@ files["tests/companion_maps_spec.lua"] = { globals = { "C_AddOns", "GetTime" } }
 read_globals[#read_globals + 1] = "CreateSecureDelegate"
 
 read_globals[#read_globals + 1] = "GatherMate2"
+-- UI/MinimapView.lua: the ForeverMinimap addon's far-zoom view for the route line (types/ForeverMinimap.lua).
+read_globals[#read_globals + 1] = "ForeverMinimap"
 
 read_globals[#read_globals + 1] = "GenerateClosure"
