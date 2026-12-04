@@ -70,6 +70,10 @@ local startCosts, goalCosts = {}, {}
 local pendingCosts, settleRound = 0, 0
 local costError
 local costsWaiting
+-- The start is on floors the walking map has no way between, so no route is planned until it settles.
+local floorWaiting
+-- When the wait last looked at the floor. The driver ticks ten times a second; the range checks need only one.
+local waitCheckedAt
 
 local function SamePlace(a, b)
 	return a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z
@@ -114,6 +118,23 @@ local function Here(heightOnly)
 end
 Search.Here = Here
 
+-- Whether here is on more than one floor the walking map cannot join: a journey waits rather than plan from one.
+---@param point SPFPoint?
+---@return boolean
+local function Waiting(point)
+	if not point or point.z ~= nil or ns.Floor == nil then
+		return false
+	end
+	-- true is split, nil is not known yet: both wait. Only false is one floor or not followed by design.
+	return ns.Floor.Split(point.map, point.x, point.y, point.band) ~= false
+end
+
+---Whether the journey is waiting for the floor it starts on to be known.
+---@return boolean
+function Search.Waiting()
+	return floorWaiting == true
+end
+
 -- Both directions only search fixed places on the endpoint's own landmass.
 function Search.EndpointTargets(point, places)
 	local list, mass = {}, Context.Landmass(point)
@@ -139,6 +160,18 @@ local function CancelPaths()
 	end
 	pendingCosts = 0
 	probeJobs, replanning = {}, nil
+end
+
+-- Every way into the wait stops the work in flight, forgets the endpoints and tells the listener the first search is
+-- still what the tracker shows (as the floor row, through Search.Waiting).
+local function WaitForFloor()
+	CancelPaths()
+	floorWaiting = true
+	waitCheckedAt = nil
+	startAt, costsWaiting, pendingCosts = nil, nil, 0
+	if search and search.initial and publish then
+		publish(nil, "searching")
+	end
 end
 
 -- Both a path job and its queued callbacks can fail after the search has yielded.
@@ -587,6 +620,14 @@ local function RefreshCosts(includeGoal, forced, replace)
 	CancelPaths()
 	search = { initial = not followed, forced = forced, replace = replace or (search and search.replace) }
 	local here = Here()
+	if goal and not followed and Waiting(here) then
+		-- The start could be on a street or under it: plan nothing from either until the floor settles.
+		WaitForFloor()
+		return
+	end
+	if here then
+		floorWaiting = nil
+	end
 	if not (here and goal) or (search.replace and followed and UnitOnTaxi("player")) then
 		costsWaiting = true
 		return
@@ -1170,7 +1211,7 @@ function Search.Clear(same, policy)
 	policy = policy or "normal"
 	local repeated = same and policy == routePolicy and (ns.JourneyWaterWalking()) == waterMode
 	CancelPaths()
-	costsWaiting = nil
+	costsWaiting, floorWaiting, waitCheckedAt = nil, nil, nil
 	settleRound, costError = 0, nil
 	startCosts, goalCosts, startAt = {}, {}, nil
 	if not repeated then
@@ -1272,6 +1313,7 @@ local function Start(point, route, state, listener, replace, policy, retry)
 	end
 	goal, followed, progress, publish = point, route, state, listener
 	search = nil
+	floorWaiting, waitCheckedAt = nil, nil
 	waterMode = (ns.JourneyWaterWalking())
 	origin = nil
 	-- Timed only where the path jobs run: specs may stand in a bare Path.
@@ -1295,10 +1337,30 @@ local function Poll(changed, replace)
 	if changed or zone ~= hereZone or landZone ~= landingZone then
 		-- A setting, your level or a zone you stand in or land in changed what to avoid, from where you stand now.
 		local costsChanged = Avoid()
-		if changed or costsChanged then
+		-- A wait keeps the current hazards and settings for the plan that follows it; only the wait decides the floor.
+		if (changed or costsChanged) and not floorWaiting then
 			RefreshCosts(true, true, replace)
 			return true
 		end
+	end
+	if floorWaiting then
+		if not (x and y and map) then
+			return
+		end
+		-- The driver ticks ten times a second; the range checks behind Here need only one a second.
+		local now = GetTime()
+		if waitCheckedAt and now - waitCheckedAt < 1 then
+			return
+		end
+		waitCheckedAt = now
+		local here = Here()
+		if goal and not followed and Waiting(here) then
+			return
+		end
+		-- The floor settled since the last check: plan from it now, with no new Start from the caller.
+		floorWaiting, waitCheckedAt = nil, nil
+		RefreshCosts(true, true)
+		return true
 	end
 	-- No batch has started, or a callback waited for a readable position.
 	local stale = not startAt or costsWaiting
@@ -1321,8 +1383,16 @@ end
 ---@param changedRide boolean either changed since the last frame
 ---@param changedSpeed boolean the run speed changed since the last plan
 local function Replan(riding, flying, changedRide, changedSpeed)
+	local here = Here()
+	if goal and not followed and Waiting(here) then
+		WaitForFloor()
+		return
+	end
+	if here then
+		floorWaiting, waitCheckedAt = nil, nil
+	end
 	local mode = ns.JourneyWaterWalking()
-	local options = Context.Options(Here() or goal, goal, routePolicy)
+	local options = Context.Options(here or goal, goal, routePolicy)
 	local partyPortals = options.partyPortals
 	if mode ~= waterMode then
 		-- Walks searched in another water mode no longer apply.
@@ -1336,14 +1406,14 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 		-- A new bind point, teleport or party mage: measure the walks on from where it lands.
 		RefreshCosts(true, false)
 	elseif pendingCosts == 0 and Walks.Pending() == 0 and not (search and search.replace) then
-		local here = Here()
+		local current = Here()
 		local leg = followed and followed.legs[progress.index]
-		local off = here and leg and leg.mode == "walk" and leg.measured and not ns.OnWalk(leg.walkPoints, here)
-		local moved = here and startAt and not SamePlace(startAt, here)
-		local retry = here
+		local off = current and leg and leg.mode == "walk" and leg.measured and not ns.OnWalk(leg.walkPoints, current)
+		local moved = current and startAt and not SamePlace(startAt, current)
+		local retry = current
 			and startAt
 			and moved
-			and (not followed or (leg and leg.walkError) or here.map ~= startAt.map)
+			and (not followed or (leg and leg.walkError) or current.map ~= startAt.map)
 		-- A teleport is cast where you stand, so its time holds wherever you go, while the walks searched from where
 		-- you stood stop describing here: walked on before casting, they are searched again. An unboarded boat
 		-- likewise needs the approach searched from here when the player leaves its dock.
@@ -1445,7 +1515,8 @@ function Search.Replanning()
 	return replanning ~= nil
 end
 
--- loading: a first search is still running, with at most a measured route to follow.
+-- loading: a first search is still running or waiting for the floor it starts on, with at most a measured route to
+-- follow.
 ---@return number pending, number round, string? error, boolean loading
 function Search.Status()
 	return pendingCosts + Walks.Pending(), settleRound, costError, search ~= nil and search.initial
