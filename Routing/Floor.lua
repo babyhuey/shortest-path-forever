@@ -25,7 +25,7 @@ local SAME = 3 -- surfaces this close in height (yd) are one floor: the baker ke
 local NEAR = 8 -- yd from the last sample within which Height still answers: a second's run, about one cell
 local JUMP = 30 -- yd since the last sample: a hearth, teleport, landing or loading screen; the floor is unknown again
 local REACH = 6 -- cells between samples beyond which the step is a jump too
-local LIFT = 10 -- yd from a lift's landing: a lift changes floor without moving, so the floor is unknown there
+local LIFT = 10 -- yd from a lift's landing, where its stops must be weighed separately from ordinary walking
 local FIRST_LIFT = 1001 -- Data/Transports.lua numbers lift and tram landings from here
 
 ---@class SPFFloorSurface
@@ -51,11 +51,20 @@ local FIRST_LIFT = 1001 -- Data/Transports.lua numbers lift and tram landings fr
 
 ---@type SPFFloorState?
 local here
--- The lift landing you stand at, where the floor is not followed, and the height of the floor you walked onto it on:
--- a lift's landings share a spot on the map, one above the other, so that height names the landing (Core.lua's
--- NearestDock). A ride takes you to another landing without moving you on the map, so a ride seen there
--- (Transport/Observer.lua) drops the height.
----@type { map: number, z: number? }?
+-- A lift can move between floors at one map position. Use the floor you walked in on, or the cheapest walk
+-- from a surface under you to a landing if you start there. A ride drops the height (Transport/Observer.lua).
+---@class SPFFloorLanding
+---@field map number
+---@field lift SPFDock[]|number
+---@field k number?
+---@field cell number?
+---@field z number?
+---@field walked number?
+---@field rode true?
+---@field probing true?
+---@field candidates SPFPoint[]?
+---@field jobs SPFPathJob[]?
+---@type SPFFloorLanding?
 local landing
 local decoding -- the queued Path.Decode job, one at a time
 -- The first PLAYER_ENTERING_WORLD after load is the login or reload itself, which keeps the floor saved at logout.
@@ -159,16 +168,26 @@ end
 -- A lift changes floor without moving you on the map.
 local function NearLift()
 	if not ns.NearestDockSpot then
-		return false
+		return nil
 	end
 	local dock, yards = ns.NearestDockSpot()
-	return dock ~= nil and dock >= FIRST_LIFT and yards ~= nil and yards <= LIFT
+	return dock and dock >= FIRST_LIFT and yards and yards <= LIFT and dock or nil
+end
+
+local function ClearLanding()
+	if landing and landing.jobs then
+		for _, job in ipairs(landing.jobs) do
+			Path.Cancel(job)
+		end
+	end
+	landing = nil
 end
 
 -- The followed floor and its cache are dropped; the floor saved at logout is not, since this also runs before the
 -- first sample of a login and on a taxi, and only the first fresh sample spends the saved floor.
 local function Reset()
-	here, landing = nil, nil
+	here = nil
+	ClearLanding()
 	followState = nil
 	splitNodes, splitLo, splitHi, splitValue = nil, nil, nil, nil
 	if Path and Path.Pin then
@@ -188,6 +207,179 @@ local function Decode(map, missing)
 			ns.WakeTravel()
 		end
 	end)
+end
+
+-- Cars on the same lift can share landings. Cache the route-connected group under each dock.
+local liftStops = {}
+local function LiftStops(dock)
+	if liftStops[dock] ~= nil then
+		return liftStops[dock] or nil
+	end
+	local docks = { [dock] = true }
+	local changed = true
+	while changed do
+		changed = false
+		for _, route in pairs(ns.Routes or {}) do
+			if route.kind == "lift" then
+				for _, stop in ipairs(route.stops) do
+					if docks[stop.dock] then
+						for _, other in ipairs(route.stops) do
+							if not docks[other.dock] then
+								docks[other.dock], changed = true, true
+							end
+						end
+						break
+					end
+				end
+			end
+		end
+	end
+	local ends = {}
+	for id in pairs(docks) do
+		local spot = ns.Docks and ns.Docks[id]
+		if spot and spot.z then
+			ends[#ends + 1] = spot
+		end
+	end
+	for id in pairs(docks) do
+		liftStops[id] = #ends >= 2 and ends or false
+	end
+	return liftStops[dock] or nil
+end
+
+-- An isolated surface cannot walk onto another node. Keep border nodes and explicit links for the path search.
+local function CanLeave(st, s)
+	local C, x, y = st.C, s.gx, s.gy
+	local lx, ly = x % C, y % C
+	local links = st.links[s.k][s.node + 1]
+	if lx == 0 or lx == C - 1 or ly == 0 or ly == C - 1 or (links and #links > 0) then
+		return true
+	end
+	local landK, landN, landC = {}, {}, {}
+	for dx = -1, 1 do
+		for dy = -1, 1 do
+			if Grid.neighbours(st, s.k, s.node, x, y, dx, dy, true, landK, landN, landC) > 0 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function AtLift(map, x, y, dock)
+	local ends = LiftStops(dock)
+	local lift = ends or dock
+	local previous = landing
+	if previous and (previous.map ~= map or previous.lift ~= lift) then
+		previous = nil
+	end
+	if previous and previous.rode then
+		return
+	end
+	local riding = ns.IsObservingRide and ns.IsObservingRide() == true
+	local walked = not riding and (previous and previous.walked or Floor.Height(map, x, y)) or nil
+	if previous and previous.walked and not riding then
+		return
+	end
+	local st = ends and not riding and not walked and Grid.State(map)
+	local k, cell
+	if st then
+		k, cell = Grid.locate(st, x, y)
+	end
+	if previous and not riding and previous.k == k and previous.cell == cell then
+		return
+	end
+	ClearLanding()
+	---@type SPFFloorLanding
+	local at = { map = map, lift = lift, k = k, cell = cell, z = walked, walked = walked, rode = riding or nil }
+	landing = at
+	if not (ends and st and k and cell) then
+		Path.Pin()
+		return
+	end
+	Path.Pin(map, { [k] = true })
+	if not Grid.Ready(st, k) then
+		landing = nil
+		Decode(map, { k })
+		return
+	end
+	local C = st.C
+	local bx, by = floor(k / st.ny) * C, (k % st.ny) * C
+	local gx, gy = bx + floor(cell / C), by + cell % C
+	local surfaces = Surfaces(st, gx, gy)
+	if #surfaces == 0 then
+		local node = Grid.snap(st, k, cell, x, y)
+		if not node then
+			return
+		end
+		local snapped = Grid.cellOf(st, k, node)
+		gx, gy = bx + floor(snapped / C), by + snapped % C
+		surfaces = Surfaces(st, gx, gy)
+		x, y = st.x0 + (gx + 0.5) * st.cs, st.y0 + (gy + 0.5) * st.cs
+	end
+	local stopNodes = {}
+	for _, stop in ipairs(ends) do
+		local point = stop.walk or stop
+		local sk, sc = Grid.locate(st, point.x, point.y)
+		if sk == k then
+			local node = Grid.snap(st, k, sc, point.x, point.y, point.z)
+			if node then
+				stopNodes[node] = true
+			end
+		end
+	end
+	---@type SPFPoint[]
+	local candidates = {}
+	for _, surface in ipairs(surfaces) do
+		if stopNodes[surface.node] or CanLeave(st, surface) then
+			candidates[#candidates + 1] = { map = map, x = x, y = y, z = surface.z }
+		end
+	end
+	if #candidates == 0 then
+		return
+	end
+	at.probing = true
+	at.candidates = candidates
+	local jobs = {}
+	at.jobs = jobs
+	local function Resolve()
+		if landing ~= at or not at.jobs then
+			return
+		end
+		local best, low, high = huge, huge, -huge
+		for _, job in ipairs(jobs) do
+			for i, distance in pairs(job.costs or {}) do
+				local z = candidates[i].z
+				if distance and z and distance <= best then
+					if distance < best then
+						best, low, high = distance, z, z
+					else
+						low, high = min(low, z), max(high, z)
+					end
+				end
+			end
+		end
+		-- The frontier is a lower bound on the remaining walks. Only keep searching while another surface
+		-- could win or tie; a disconnected surface need not search the whole continent.
+		for _, job in ipairs(jobs) do
+			if not job.done and (job.radius or 0) <= best then
+				return
+			end
+		end
+		for _, job in ipairs(jobs) do
+			if not job.done then
+				Path.Cancel(job)
+			end
+		end
+		at.jobs = nil
+		at.z = best < huge and high - low <= SAME and high or nil
+		if ns.WakeTravel then
+			ns.WakeTravel()
+		end
+	end
+	for _, stop in ipairs(ends) do
+		jobs[#jobs + 1] = Path.FindMany(map, stop.walk or stop, candidates, Resolve, nil, true, Resolve)
+	end
 end
 
 ---Stop following: the floor is unknown and the clusters kept for it can go. A floor saved at logout stays for the
@@ -219,22 +411,16 @@ local function Follow(map, x, y)
 		followState = "off"
 		return
 	end
-	if NearLift() then
+	local dock = NearLift()
+	if dock then
 		-- A lift changes floor without moving you on the map: the saved floor from before the landing is not yours.
 		ClearSaved()
-		-- Arriving, the floor you walked in on names the landing; standing there it is kept, until a ride.
-		if not (landing and landing.map == map) then
-			landing = { map = map, z = Floor.Height(map, x, y) }
-		end
-		if ns.IsObservingRide and ns.IsObservingRide() then
-			landing.z = nil
-		end
+		AtLift(map, x, y, dock)
 		here = nil
-		followState = "off"
-		Path.Pin()
+		followState = landing and "off" or "decode"
 		return
 	end
-	landing = nil
+	ClearLanding()
 	if InCombatLockdown() then
 		-- Held, not followed; a knockback seen here still counts once combat ends.
 		followState = here and "here" or nil
@@ -478,8 +664,7 @@ function Floor.Sample(map, x, y, followOnly)
 	end
 end
 
----Whether you stand at a lift's landing on map, and the height of the floor you walked onto it on: nil when it was
----not known (Floor.Height's rule) or a ride has moved you since.
+---Whether you stand at a lift's landing on map and the height reached on foot or resolved by the walking search.
 ---@param map number
 ---@return boolean atLanding, number? z
 function Floor.Landing(map)
@@ -523,8 +708,8 @@ end
 
 -- Whether the surfaces you may be on here are separated by more than a step: two floors with no way between them on
 -- the walking map, such as Stormwind's streets over the ground beneath the city. A band narrows them as Here does;
--- a band holding none of them leaves them all. False also means the floor is not followed here by design (a lift
--- landing, a taxi, no walking data, off the grid, an instance); nil means it is not known yet, such as a fresh start
+-- a band holding none of them leaves them all. False also means the floor is not followed here by design (a taxi,
+-- no walking data, off the grid, an instance); nil means it is not known yet, such as a fresh start
 -- waiting on its decode or a candidate cluster that has to be decoded again.
 ---@param map number
 ---@param x number
@@ -534,6 +719,25 @@ end
 function Floor.Split(map, x, y, band)
 	if IsInInstance and IsInInstance() then
 		return false
+	end
+	if landing and landing.map == map and landing.probing then
+		local Band = ns.Band
+		if band and Band then
+			-- A newer range reading may select a single floor even before the costs finish.
+			local low, high = huge, -huge
+			for _, candidate in ipairs(landing.candidates or {}) do
+				if candidate.z and Band.Holds(band, candidate.z) then
+					low, high = min(low, candidate.z), max(high, candidate.z)
+				end
+			end
+			if low <= high and high - low <= SAME then
+				return false
+			end
+		end
+		if landing.jobs then
+			return nil
+		end
+		return landing.z == nil or band ~= nil and Band ~= nil and not Band.Holds(band, landing.z)
 	end
 	if followState == "off" then
 		return false
