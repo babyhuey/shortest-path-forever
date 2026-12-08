@@ -342,8 +342,48 @@ function ns.SetTaxiKnown(nodeID, known)
 	return true
 end
 
+-- Opt-in (autoTaxi): take the journey's next flight once the flight map shows it. Set when it was taken, so the
+-- OnShow hook and TAXIMAP_OPENED, which both reach Shown, take it once per opening. Shift leaves the choice to the
+-- player. The destination is DestinationSlot's, so only a slot the route lines would light is ever flown to.
+local autoTaken = false
+
+local function AutoTakeFlight()
+	if autoTaken or not ns.db.autoTaxi or IsShiftKeyDown() then
+		return
+	end
+	local slot = DestinationSlot()
+	if slot then
+		autoTaken = true
+		TakeTaxiNode(slot)
+	end
+end
+
+local function NextLegIsFlight()
+	local leg = journeyLegs and journeyLegs[1]
+	if leg and leg.mode == "walk" then
+		leg = journeyLegs[2]
+	end
+	return leg ~= nil and leg.mode == "flight"
+end
+
+-- The flight master's gossip lists "Show me where I can fly" with the taxi icon; pick it when the journey flies next.
+local TAXI_GOSSIP_ICON = 132057
+
+local function AutoGossip()
+	if not ns.db.autoTaxi or IsShiftKeyDown() or not NextLegIsFlight() then
+		return
+	end
+	for _, option in ipairs(C_GossipInfo.GetOptions() or {}) do
+		if option.icon == TAXI_GOSSIP_ICON and option.gossipOptionID then
+			C_GossipInfo.SelectOption(option.gossipOptionID)
+			return
+		end
+	end
+end
+
 local function Closed()
 	taxiMapOpen = false
+	autoTaken = false
 	hovered, mapNodes = nil, {}
 	ClearRoute(false)
 end
@@ -371,6 +411,7 @@ local function Shown()
 		end
 	end
 	ns.RefreshTaxiRoute()
+	AutoTakeFlight()
 end
 
 local function HookTaxiFrame()
@@ -391,7 +432,12 @@ ns.Init(function()
 	-- Learning a node fires this while the flight master's map is open.
 	frame:RegisterEvent("TAXI_NODE_STATUS_CHANGED")
 	frame:RegisterEvent("TAXIMAP_CLOSED")
+	frame:RegisterEvent("GOSSIP_SHOW")
 	frame:SetScript("OnEvent", function(_, event)
+		if event == "GOSSIP_SHOW" then
+			AutoGossip()
+			return
+		end
 		if event == "TAXIMAP_CLOSED" then
 			Closed()
 			return
