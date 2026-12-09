@@ -19,6 +19,7 @@
 ---@field WeaponMasters table<number, number[]> NPC -> taught weapon skill lines
 ---@field ProfessionTrainers table<number, number> trainer NPC -> its profession skill line (Data/Services.lua)
 ---@field Mailboxes {id: integer, map: integer, x: number, y: number}[] mailbox spawns in continent world yards (Data/Services.lua)
+---@field CookingFires integer[] permanent cooking station object IDs, classified by the Classic Cooking Fire spell focus (Data/Services.lua)
 ---@field ClassTrainers table<number, number> class trainer NPC -> its class (Data/Services.lua)
 ---@field ClassTrainerCaps table<number, number>? class trainer NPC -> its highest required level (Data/Services.lua)
 ---@field PortalTrainers table<number, number> portal trainer NPC -> its class (Data/Services.lua)
@@ -124,8 +125,10 @@
 ---@field key string
 ---@field flag? string the QuestieDB NPC flag that puts an NPC in the group
 ---@field label string
----@field icon string the client's own tracking atlas
----@field tracking string the client's minimap tracking atlas the world map's pins wear for the group
+---@field icon? string the client's own tracking atlas
+---@field art? string the addon's own file art the row and the map pin wear instead (UI/Art.lua)
+---@field tracking? string the client's minimap tracking atlas the world map's pins wear for the group
+---@field tip? string a one-line explanation of what the group offers
 ---@class SPFNearbyGroups
 ---@field vendors SPFVendorGroup[]
 ---@field services SPFServiceGroup[]
@@ -372,6 +375,7 @@
 ---@field townServiceRepair? boolean whether repair pins show; off by default
 ---@field townServiceBank? boolean whether bank pins show
 ---@field townServiceMailbox? boolean whether mailbox pins show
+---@field townServiceCooking? boolean whether permanent cooking fire pins show
 ---@field townServiceTransmog? boolean whether transmogrifier pins show
 ---@field townServiceAuction? boolean whether auction house pins show
 ---@field townServiceBattlemaster? boolean whether battlemaster pins show
