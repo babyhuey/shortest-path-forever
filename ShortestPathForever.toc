@@ -9,7 +9,7 @@
 ## X-Website: https://github.com/cjber/shortest-path-forever
 ## X-Donate: https://github.com/sponsors/cjber
 ## X-Curse-Project-ID: 1708599
-## X-Forever-Core: v1.18.4
+## X-Forever-Core: v1.18.8
 ## SavedVariables: ShortestPathForeverDB
 ## SavedVariablesPerCharacter: ShortestPathForeverCharDB
 ## X-Forever-Core-Embed: 1
@@ -59,6 +59,7 @@ Core\Distance.lua
 Transport\Timetable.lua
 Transport\CompanionTimetables.lua
 Transport\TaxiTimes.lua
+Core\PortalProviders.lua
 Core\PlanContext.lua
 UI\MenuModifier.lua
 UI\NearbyGroups.lua

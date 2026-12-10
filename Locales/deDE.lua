@@ -656,6 +656,8 @@ L["Use TomTom's arrow"] = "TomTom-Pfeil verwenden" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"Wenn TomTom installiert ist, richtet sich der TomTom-Pfeil auf jeden Schritt statt unseres Pfeils und der Spielmarkierung." -- mt
 L["Mailbox"] = "Briefkasten" -- mt
+L["Cooking fire"] = "Kochfeuer" -- mt
+L["A permanent fire for cooking recipes that need one."] = "Ein dauerhaftes Feuer für Kochrezepte, die eines brauchen." -- mt
 L["Skip this stop"] = "Diesen Halt überspringen" -- mt
 L["Destination queued until combat ends."] = "Ziel bis zum Ende des Kampfes vorgemerkt." -- mt
 L["Keep the compass visible without a journey"] = "Kompass auch ohne Reise anzeigen"
@@ -679,5 +681,4 @@ L["Equip %s, then use it when ready"] = "Lege %s an und benutze es, sobald es be
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Linksklick: Einstellungen öffnen" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Umschaltklick: RestedXP-Leitfaden fortsetzen" -- mt
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"Countdowns für Schiffe und Zeppeline können schon vor deiner ersten Fahrt starten." -- mt
+L["Permanent cooking fires in Nearby services."] = "Dauerhafte Kochfeuer unter Dienste in der Nähe." -- mt

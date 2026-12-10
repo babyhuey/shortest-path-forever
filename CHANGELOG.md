@@ -10,7 +10,43 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
-## [1.55.0] - 2026-12-07
+## [1.56.3] - 2026-12-10
+
+### Changed
+
+- Travel, service and spell-range data follow game build 1.60.1.71346: four spells changed which units they can target, so range checks use the current lists (#1582).
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+## [1.56.2] - 2026-12-09
+
+<!-- forever-core-sync -->
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+## [1.56.1] - 2026-12-09
+
+<!-- forever-core-sync -->
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+- Cooking fires are hidden on the map again, including for anyone who updated to 1.56.0. Tick Cooking fire under Town services in the map filter to show them.
+
+## [1.56.0] - 2026-12-09
+
+<!-- forever-core-sync -->
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+<!-- discord-image: docs/screenshots/services_cooking.png -->
+
+### Added
+
+- **Permanent cooking fires in Nearby services.** The list and the map now find the nearest permanent cooking fire, so a cooking recipe that needs a fire can be made there. Thanks to kabushiki for the idea.
+
+### Changed
+
+- **Nearby services ask QuestieDB for its current interface by name.** Nothing changes in the list; an installed QuestieDB that does not support it shows the usual "could not read" line, and an older QuestieDB keeps working.
+
+## [1.55.0] - 2026-12-09
 
 <!-- discord-image: docs/screenshots/docks.png -->
 
@@ -18,9 +54,19 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - **Boat and zeppelin countdowns can start before your first ride.** When Voyager Forever or NauticusClassicResurrected has a recent sighting, Shortest Path can use it to time departures and plan journeys.
 
+### Changed
+
+- **Routes prefer the paths players have walked in and around capitals and their buildings.** Polestar's recorded trails now include building floors outside the capitals, so a route through a town or a building follows the way people actually walk. Data used with permission; see `THIRD_PARTY.md`.
+
 ### Fixed
 
 - The chat line that says what changed now appears after a beta update when you have it enabled.
+- **The walks after a flight, boat or lift are drawn as walked as soon as the journey is planned.** They used to stay a straight dotted line across the terrain until the player arrived, which read as the pathing breaking. Reported on Discord by kirbs.xyz.
+
+### For addon authors
+
+- `RegisterPortalProvider(id, callback)` lets a companion addon offer its own one-way travel routes, such as a quest teleport or a reusable shortcut. The callback is asked on every new plan for the routes available to the current character, and each route is considered beside the shipped portals. Requested by rml9ty.
+- WalkPath, EstimateWalks and PlanRoute accept an optional world height on each place so you can route to the correct level at lifts and other stacked floors.
 
 ## [1.54.2] - 2026-12-07
 

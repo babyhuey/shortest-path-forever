@@ -644,6 +644,8 @@ L["Use TomTom's arrow"] = "使用 TomTom 的箭头" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"安装 TomTom 时，用 TomTom 的箭头指向每一步，替代本插件箭头和游戏标记。" -- mt
 L["Mailbox"] = "邮箱" -- mt
+L["Cooking fire"] = "烹饪用火" -- mt
+L["A permanent fire for cooking recipes that need one."] = "用于需要火的烹饪配方的永久火源。" -- mt
 L["Skip this stop"] = "跳过此采集点" -- mt
 L["Destination queued until combat ends."] = "目的地已排队，战斗结束后规划。" -- mt
 L["Keep the compass visible without a journey"] = "没有旅程时仍显示指南针"
@@ -667,5 +669,4 @@ L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"船和飞艇的出发倒计时可以在你首次搭乘前开始。" -- mt
+L["Permanent cooking fires in Nearby services."] = "附近服务中新增永久烹饪火堆。" -- mt
