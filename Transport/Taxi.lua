@@ -26,12 +26,10 @@ local taxiMapOpen = false
 local hookedFrame
 local hookedButtons = {}
 
--- The displayed legs already start at the journey's progress. Only the flight being taken, or the one
--- immediately after its approach walk, belongs on this flight master's map.
+-- The next leg the journey takes: the first, or the one after a leading walk leg.
 ---@param legs SPFLeg[]?
----@param origin number
----@return number?
-function ns.TaxiDestination(legs, origin)
+---@return SPFLeg?
+local function NextLeg(legs)
 	if not legs then
 		return nil
 	end
@@ -39,6 +37,16 @@ function ns.TaxiDestination(legs, origin)
 	if leg and leg.mode == "walk" then
 		leg = legs[2]
 	end
+	return leg
+end
+
+-- The displayed legs already start at the journey's progress. Only the flight being taken, or the one
+-- immediately after its approach walk, belongs on this flight master's map.
+---@param legs SPFLeg[]?
+---@param origin number
+---@return number?
+function ns.TaxiDestination(legs, origin)
+	local leg = NextLeg(legs)
 	if not leg or leg.mode ~= "flight" or leg.to.id == origin then
 		return nil
 	end
@@ -359,10 +367,7 @@ local function AutoTakeFlight()
 end
 
 local function NextLegIsFlight()
-	local leg = journeyLegs and journeyLegs[1]
-	if leg and leg.mode == "walk" then
-		leg = journeyLegs[2]
-	end
+	local leg = NextLeg(journeyLegs)
 	return leg ~= nil and leg.mode == "flight"
 end
 
