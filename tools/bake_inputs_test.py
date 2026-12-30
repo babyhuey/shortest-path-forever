@@ -42,6 +42,18 @@ class NavDigestTest(unittest.TestCase):
         self.assertNotEqual(before_refresh, after_refresh)
         self.assertEqual(contribution, changed_line)
 
+    def test_a_comment_or_docstring_edit_keeps_the_code_form_and_a_constant_moves_it(self):
+        def form(source):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "mod.py"
+                path.write_text(source)
+                return generator_bytes(path)
+
+        code = 'def f():\n    """Old."""\n    return 1  # old\n'
+        self.assertEqual(form(code), form('"""New module."""\n# Added\ndef f():\n    """Reworded."""\n    return 1\n'))
+        self.assertNotEqual(form(code), form(code.replace("return 1", "return 2")))
+        self.assertNotEqual(form(code), form(code.replace("return 1", 'return "1"')))
+
     def test_baker_parses_the_digested_road_limit_line(self):
         _, _, contribution = self.digests(b"-- Unrelated\n" + self.road_limit + b"\n")
         read_text = Path.read_text
@@ -124,6 +136,16 @@ class TrinityDriverTest(unittest.TestCase):
             (root / ".build.info").write_text(head + "1|1.60.1.70205|wow_classic_beta\n" * 2)
             with self.assertRaisesRegex(ValueError, "one active"):
                 trinity.active_build(root, "wow_classic_beta")
+
+    def test_active_build_of_a_downloaded_client_is_the_us_row(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            head = "Region!STRING:0|BuildId!DEC:4|VersionsName!String:0\n## seqn = 4207362\n"
+            (root / "versions").write_text(head + "eu|1|1.60.1.1\nus|71619|1.60.1.71619\n")
+            self.assertEqual(trinity.active_build(root, "wowf"), "1.60.1.71619")
+            (root / "versions").write_text(head + "eu|1|1.60.1.1\n")
+            with self.assertRaisesRegex(ValueError, "one active wowf Version in versions"):
+                trinity.active_build(root, "wowf")
 
     def test_expected_tiles_are_validated(self):
         with tempfile.TemporaryDirectory() as directory:

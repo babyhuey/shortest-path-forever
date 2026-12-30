@@ -185,4 +185,64 @@ near(snapped[2].x, 10.5 * CS)
 local reverse, reverseCost = Path.FindSync(bareMap, point(10.1, 10.5), point(11.1, 10.5))
 assert(reverse)
 near(reverseCost, CS)
+
+-- A known position separated from the grid by a whole bare cell has no walking connector.
+local remote, shore = point(12.1, 10.5), point(10.5, 10.5)
+for _, ends in ipairs({ { remote, shore }, { shore, remote } }) do
+	local route, reason = Path.FindSync(bareMap, ends[1], ends[2])
+	assert(not route and reason == "offmesh", "a walk crosses a gap in the map")
+end
+local _, ledgeMap = install({ [10] = { [10] = { z = 20 } }, [12] = { [11] = { z = 80 } } })
+assert(not Path.FindSync(ledgeMap, remote, shore), "an overhead ledge cannot bridge bare ground")
+local overhead = install({ [10] = { [10] = { z = 20 } }, [12] = { [10] = { z = 80 } } })
+local own = 12 * C + 10
+assert(not G.snap(overhead, 0, own, remote.x, remote.y, remote.z), "a ledge above the endpoint cannot bridge a gap")
+local slope = install({ [10] = { [10] = { z = 20 } }, [11] = { [10] = { z = 32 } }, [12] = { [10] = { z = 36 } } })
+assert(G.snap(slope, 0, own, remote.x, remote.y, remote.z) == land, "continuous slopes can reach a matching height")
+assert(G.snap(slope, 0, own, remote.x, remote.y, 70) == own, "a vertical fallback stays local")
+-- Ground in the next cell four yards up, and an island at the point's own height across a bare cell.
+do
+	local cells = { [13] = { [10] = { z = 24 } }, [14] = { [10] = { z = 24 } } }
+	local here, there = point(12.3, 10.5), point(14.5, 10.5, 24)
+	local _, open = install(cells)
+	assert(Path.FindSync(open, here, there), "ground in the next cell is reached")
+	cells[10] = { [10] = { z = 20 } }
+	local island, split = install(cells)
+	local cell, across = 12 * C + 10, 10 * C + 10
+	assert(G.snap(island, 0, cell, here.x, here.y, here.z) == 13 * C + 10, "an island across a gap hides joined ground")
+	assert(Path.FindSync(split, here, there), "an island at the point's own height blocks its route")
+	assert(Path.FindSync(split, there, here), "an island at the goal's own height blocks its route")
+	-- A guessed height takes the nearest surface, gap or not; a known one never crosses it.
+	assert(
+		G.snap(island, 0, cell, here.x, here.y, here.z, true) == across,
+		"a guessed height takes the nearest surface"
+	)
+	local gap = point(12.1, 10.5)
+	assert(not Path.FindSync(bareMap, gap, shore), "a known height does not cross a gap")
+	gap.guessed = 1458
+	assert(Path.FindSync(bareMap, gap, shore), "a guessed start crosses a gap")
+	assert(Path.FindSync(bareMap, shore, gap), "a guessed goal crosses a gap")
+	assert(Path.FindManySync(bareMap, shore, { gap })[1], "a guessed batch target crosses a gap")
+	assert(Path.FindManySync(bareMap, gap, { shore })[1], "a guessed batch source crosses a gap")
+end
+id = id + 1
+F.install(
+	id,
+	F.format2({
+		nx = 2,
+		ny = 1,
+		cell = { [C] = { [10] = { z = 20 } } },
+		node = { { C, 10, 1 } },
+	})
+)
+local edge, across = point(C - 0.1, 10.5), point(C + 0.5, 10.5)
+assert(Path.FindSync(id, edge, across), "the adjacent surface can be across a tile edge")
+assert(Path.FindSync(id, across, edge), "a goal can also stand across a tile edge")
+assert(Path.FindManySync(id, across, { edge })[1], "batch targets use the neighbouring tile")
+assert(Path.FindManySync(id, edge, { across })[1], "batch sources use the neighbouring tile")
+edge.map = id
+local batch = { from = edge, map = id, sourceCluster = 1, sourceNode = 10 }
+assert(Path.ReuseMany(batch, edge, true), "sliced lookup can reuse a source across the seam")
+remote.z = nil
+assert(Path.FindSync(bareMap, shore, remote), "a map click without a height can still pick nearby ground")
 print("path_connector_spec: ok")

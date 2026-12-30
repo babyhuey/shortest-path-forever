@@ -48,6 +48,7 @@ driver.env.C_Map.GetWorldPosFromMapPos = function(uiMapID, pos)
 	return box.map, vector(wx, wy)
 end
 driver.env.C_Map.GetMapPosFromWorldPos = function(continent, world, id)
+	id = id or 1420 -- the client names the zone above for much of the city
 	local box = boxes[id]
 	if not box or box.map ~= continent then
 		return nil
@@ -122,6 +123,33 @@ do
 		local old = pathLength(assert(Path.FindSync(0, start, { map = 0, x = faranell.x, y = faranell.y, z = -43.1 })))
 		assert(fixed + 20 < old, ("route to Faranell shortened: %.1f vs %.1f yd"):format(fixed, old))
 	end
+end
+
+-- A click on a wall or a map margin names a guessed floor, so it still routes to the nearest surface: with joined
+-- ground farther off (the first two), and with none in reach of its height (the third).
+do
+	local fm = assert(ns.TaxiNodes[11], "Undercity flight master")
+	local st = assert(Grid.State(0))
+	for _, spot in ipairs({ { 1790, 172, true }, { 1748, 268, true }, { 1826, 184, false } }) do
+		local click = clickAt(1458, spot[1], spot[2])
+		local name = ("Undercity click %d, %d"):format(spot[1], spot[2])
+		local k, lc = Grid.locate(st, click.x, click.y)
+		local joined = Grid.snap(st, k, lc, click.x, click.y, click.z)
+		assert((joined ~= nil) == spot[3], name .. ": joined ground in reach")
+		assert(Path.FindSync(0, fm, click), name .. " has a route")
+		assert(Path.FindManySync(0, fm, { click })[1], name .. " has a route in a batch")
+		assert(Path.FindManySync(0, click, { fm }, nil, true)[1], name .. " has a route in a reverse batch")
+	end
+	-- The planner copies its ends: a new plan, then one that reuses the cached topology.
+	local cache = {}
+	local click = clickAt(1458, 1826, 184)
+	for _ = 1, 2 do
+		local plan = assert(ns.Planner.Plan({ from = fm, to = click, now = 0, cache = cache }))
+		assert(plan.legs[#plan.legs].to.guessed, "the planned walk keeps the guessed height")
+	end
+	-- The click reported in #1861.
+	local start = { map = 0, x = 1646.6, y = 562.3, z = 34 }
+	assert(Path.FindSync(0, start, clickAt(1458, 1803.787, 216.909)), "the reported Undercity click has a route")
 end
 
 -- Trade Quarter (flight master, bank, auction house) and all three lift bottoms stay at -43.1.
@@ -476,6 +504,31 @@ do
 	driver.env.C_Map.GetBestMapForUnit, driver.env.C_Map.GetPlayerMapPosition = origBestMap, origPlayerPos
 	driver.env.UnitExists, driver.env.UnitIsUnit = origUnitExists, origUnitIsUnit
 	ns.WorldPoint = realWorldPoint
+end
+
+-- A place the API returns for a click, sent back to the API, is the same click: its guessed floor is not reported as a
+-- height, and it stays on the city's map rather than the zone above.
+do
+	local Input = ns.APIInput
+	local fm = assert(ns.TaxiNodes[11], "Undercity flight master")
+	local function returned(point, click, name)
+		local place = assert(Input.Place(point), name .. " can be placed")
+		assert(place.z == nil, name .. " reports a guessed floor as its height")
+		local back = assert(Input.Point(place.map, place.x, place.y, place.z))
+		assert(back.z == click.z, name .. " comes back on another floor: " .. tostring(back.z))
+		assert(Path.FindSync(0, fm, back), name .. " has no route when sent back")
+	end
+	for _, spot in ipairs({ { 1826, 184 }, { 1442, -80 }, { 1686.5, 287.5 } }) do
+		local click = clickAt(1458, spot[1], spot[2])
+		local name = ("Undercity click %.0f, %.0f"):format(spot[1], spot[2])
+		returned(click, click, name)
+		returned(assert(Path.FindSync(0, click, fm))[1], click, name .. " as a walk's start")
+	end
+	local war = clickAt(1458, 1686.5, 287.5)
+	local walk = assert(Path.FindSync(0, fm, war))
+	returned(walk[#walk], war, "a walk's end")
+	local known = assert(Input.Place({ map = fm.map, x = fm.x, y = fm.y, z = fm.z }))
+	assert(known.z == fm.z, "a known height is still returned")
 end
 
 print("undercity_click_spec: ok")
